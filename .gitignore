@@ -1,0 +1,10 @@
+.env
+keys.json
+auth.json
+*.pem
+*.key
+*.bak*
+data/
+__pycache__/
+.pytest_cache/
+docs/reports/
