@@ -1,0 +1,113 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["-opencode.provider.vllm"],
+  "model": "{env:AGENT_MODEL}",
+  "default_agent": "orchestrator",
+  "mcp": {
+    "servers": {
+      "tool-discovery": {
+        "type": "remote",
+        "url": "{env:TOOL_DISCOVERY_URL}",
+        "oauth": false,
+        "headers": {"Authorization": "Bearer {env:TOOL_DISCOVERY_API_KEY}"},
+        "codemode": false,
+        "timeout": {"startup": 30000, "catalog": 30000, "execution": 60000}
+      }
+    }
+  },
+  "agent": {
+    "orchestrator": {
+      "mode": "primary",
+      "description": "Coordinator: delegates implementation, research and review.",
+      "model": "{env:AGENT_MODEL}",
+      "prompt": "{file:~/.config/opencode/agents2/orchestrator.md}",
+      "steps": 150,
+      "permission": {
+        "*": "deny",
+        "task": {"*": "deny", "worker": "allow", "reviewer": "allow", "architect": "allow", "scientist": "allow", "ds-researcher": "allow", "researcher": "allow", "experiment-runner": "allow"},
+        "question": "allow",
+        "tool-discovery_*": "allow",
+        "bash": "deny", "edit": "deny", "write": "deny", "read": "deny",
+        "glob": "deny", "grep": "deny", "execute": "deny",
+        "webfetch": "deny", "websearch": "deny"
+      }
+    },
+    "worker": {
+      "mode": "subagent",
+      "description": "Implementation, integration, verification and authorized launch.",
+      "model": "{env:AGENT_MODEL}",
+      "prompt": "{file:~/.config/opencode/agents2/worker.md}",
+      "steps": 40,
+      "permission": {"*": "allow", "skill": "deny", "task": "deny"}
+    },
+    "reviewer": {
+      "mode": "subagent",
+      "description": "Independent read-only review of requirements and risks.",
+      "model": "{env:AGENT_MODEL}",
+      "prompt": "{file:~/.config/opencode/agents2/reviewer.md}",
+      "steps": 35,
+      "permission": {
+        "*": "deny", "read": "allow", "glob": "allow", "grep": "allow", "external_directory": "allow", "question": "allow",
+        "tool-discovery_list_tools": "allow", "tool-discovery_search_tools": "allow", "tool-discovery_describe_tool": "allow",
+        "tool-discovery_list_skills": "allow", "tool-discovery_search_skills": "allow", "tool-discovery_load_skill": "allow",
+        "tool-discovery_schema_status": "allow", "tool-discovery_unload_tool": "allow", "tool-discovery_get_profile_info": "allow",
+        "tool-discovery_ask_user": "allow", "tool-discovery_run_readonly_tool": "allow", "tool-discovery_run_tool": "deny"
+      }
+    },
+    "architect": {
+      "mode": "subagent",
+      "description": "Read-only architecture advisor, contracts and Stage 2 sign-off.",
+      "model": "{env:AGENT_MODEL}",
+      "prompt": "{file:~/.config/opencode/agents2/architect.md}",
+      "steps": 45,
+      "permission": {
+        "*": "deny", "read": "allow", "glob": "allow", "grep": "allow", "external_directory": "allow", "question": "allow",
+        "tool-discovery_list_tools": "allow", "tool-discovery_search_tools": "allow", "tool-discovery_describe_tool": "allow",
+        "tool-discovery_list_skills": "allow", "tool-discovery_search_skills": "allow", "tool-discovery_load_skill": "allow",
+        "tool-discovery_schema_status": "allow", "tool-discovery_unload_tool": "allow", "tool-discovery_get_profile_info": "allow",
+        "tool-discovery_ask_user": "allow", "tool-discovery_run_readonly_tool": "allow", "tool-discovery_run_tool": "deny"
+      }
+    },
+    "scientist": {
+      "mode": "subagent",
+      "description": "Read-only scientific validity and experimental design advisor.",
+      "model": "{env:AGENT_MODEL}",
+      "prompt": "{file:~/.config/opencode/agents2/scientist.md}",
+      "steps": 40,
+      "permission": {
+        "*": "deny", "read": "allow", "glob": "allow", "grep": "allow", "external_directory": "allow", "question": "allow",
+        "tool-discovery_list_tools": "allow", "tool-discovery_search_tools": "allow", "tool-discovery_describe_tool": "allow",
+        "tool-discovery_list_skills": "allow", "tool-discovery_search_skills": "allow", "tool-discovery_load_skill": "allow",
+        "tool-discovery_schema_status": "allow", "tool-discovery_unload_tool": "allow", "tool-discovery_get_profile_info": "allow",
+        "tool-discovery_ask_user": "allow", "tool-discovery_run_readonly_tool": "allow", "tool-discovery_run_tool": "deny"
+      }
+    },
+    "ds-researcher": {
+      "mode": "subagent", "description": "Data analysis and minimal sufficient experiments.",
+      "model": "{env:AGENT_MODEL}", "prompt": "{file:~/.config/opencode/agents2/ds-researcher.md}",
+      "steps": 40, "permission": {"*": "allow", "skill": "deny", "task": "deny"}
+    },
+    "researcher": {
+      "mode": "subagent", "description": "Evidence-based research and synthesis within budget.",
+      "model": "{env:AGENT_MODEL}", "prompt": "{file:~/.config/opencode/agents2/researcher.md}",
+      "steps": 50, "permission": {"*": "allow", "skill": "deny", "task": "deny"}
+    },
+    "experiment-runner": {
+      "mode": "subagent", "description": "Execute approved experiments, preserve provenance and results.",
+      "model": "{env:AGENT_MODEL}", "prompt": "{file:~/.config/opencode/agents2/experiment-runner.md}",
+      "steps": 25, "permission": {"*": "allow", "skill": "deny", "task": "deny"}
+    },
+    "skill-curator": {
+      "mode": "primary", "description": "Human-approved curation of skills and reflections.",
+      "model": "{env:AGENT_MODEL}", "prompt": "{file:~/.config/opencode/agents2/skill-curator.md}",
+      "steps": 35,
+      "permission": {"*": "deny", "question": "allow", "tool-discovery_*": "allow"}
+    }
+  },
+  "permission": {
+    "skill": "deny",
+    "task": {"*": "deny", "worker": "allow", "reviewer": "allow", "architect": "allow", "scientist": "allow", "ds-researcher": "allow", "researcher": "allow", "experiment-runner": "allow"}
+  },
+  "instructions": ["~/.config/opencode/AGENTS.md"],
+  "experimental": {"subagent_depth": 2}
+}
