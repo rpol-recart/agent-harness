@@ -16,7 +16,26 @@ from urllib.parse import urlsplit
 from smoke import check_connection
 
 ROOT = Path(__file__).resolve().parent.parent
-FIELDS = ("TOOL_DISCOVERY_URL", "TOOL_DISCOVERY_API_KEY", "AGENT_MODEL")
+REQUIRED_FIELDS = ("TOOL_DISCOVERY_URL", "TOOL_DISCOVERY_API_KEY", "AGENT_MODEL")
+# Opt-in remote MCP servers documented in docs/OPTIONAL-MCP.md: (server, URL field, key field).
+OPTIONAL_SERVERS = (
+    ("exa", "EXA_MCP_URL", None),
+    ("zread", "ZREAD_MCP_URL", "ZREAD_API_KEY"),
+    ("web-reader", "WEB_READER_MCP_URL", "WEB_READER_API_KEY"),
+)
+OPTIONAL_FIELDS = tuple(field for _, url_field, key_field in OPTIONAL_SERVERS
+                        for field in (url_field, key_field) if field)
+FIELDS = REQUIRED_FIELDS + OPTIONAL_FIELDS
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
+
+
+class ValidationError(ValueError):
+    """Field-level rejection whose message names fields but never their values.
+
+    Raised by read_env/validate and reported verbatim, so the operator sees which
+    env field is wrong instead of a generic hint. Messages must stay value-free:
+    they travel to stderr and may end up in logs.
+    """
 
 
 def read_env(path):
@@ -27,31 +46,66 @@ def read_env(path):
             continue
         name, sep, value = line.partition("=")
         if not sep or name not in FIELDS or name in values:
-            raise ValueError(f"Invalid/duplicate field in env file at line {number}")
+            raise ValidationError(f"Invalid/duplicate field in env file at line {number}")
         value = value.strip()
         if value[:1] in ("'", '"'):
             if len(value) < 2 or value[-1] != value[0]:
-                raise ValueError(f"Unclosed quote at line {number}")
+                raise ValidationError(f"Unclosed quote at line {number}")
             value = value[1:-1]
         values[name] = value
     return values
 
 
+def validate_url(name, value, require_mcp_path=False):
+    url = urlsplit(value)
+    if not url.hostname or url.username or url.password or url.fragment or url.query:
+        raise ValidationError(f"{name} must be a URL without credentials/query/fragment")
+    if require_mcp_path and url.path.rstrip("/") != "/mcp":
+        raise ValidationError(f"{name} must be an /mcp endpoint")
+    if url.scheme != "https" and not (url.scheme == "http" and url.hostname in LOOPBACK):
+        raise ValidationError(f"{name}: use HTTPS (HTTP is allowed only for loopback smoke)")
+
+
 def validate(values):
-    for name in FIELDS:
+    for name in REQUIRED_FIELDS:
         value = values.get(name, "")
         if not value or any(c in value for c in "\r\n{}\x00"):
-            raise ValueError(f"Missing or invalid {name}")
-    url = urlsplit(values["TOOL_DISCOVERY_URL"])
-    if (not url.hostname or url.username or url.password or url.fragment or url.query
-            or url.path.rstrip("/") != "/mcp"):
-        raise ValueError("URL must be an /mcp endpoint without credentials/query/fragment")
-    if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")):
-        raise ValueError("Use HTTPS (HTTP is allowed only for loopback smoke)")
+            raise ValidationError(f"Missing or invalid {name}")
+    validate_url("TOOL_DISCOVERY_URL", values["TOOL_DISCOVERY_URL"], require_mcp_path=True)
     if any(c.isspace() for c in values["TOOL_DISCOVERY_API_KEY"]):
-        raise ValueError("API key must not contain whitespace")
+        raise ValidationError("TOOL_DISCOVERY_API_KEY must not contain whitespace")
     if not re.fullmatch(r"[^/\s#]+/[^\s#]+(?:#[^\s#]+)?", values["AGENT_MODEL"]):
-        raise ValueError("AGENT_MODEL must be provider/model-id (optional #variant)")
+        raise ValidationError("AGENT_MODEL must be provider/model-id (optional #variant)")
+    for _, url_field, key_field in OPTIONAL_SERVERS:
+        url = values.get(url_field, "")
+        key = values.get(key_field, "") if key_field else ""
+        if not url:
+            if key:
+                # A credential without its URL would be silently dropped: reject instead.
+                raise ValidationError(f"{key_field} is set but {url_field} is missing")
+            continue
+        if any(c in url for c in "\r\n{}\x00"):
+            raise ValidationError(f"Missing or invalid {url_field}")
+        validate_url(url_field, url)
+        if key_field:
+            if not key:
+                raise ValidationError(f"{key_field} is required when {url_field} is set")
+            if any(c.isspace() for c in key):
+                raise ValidationError(f"{key_field} must not contain whitespace")
+
+
+def build_config(values):
+    config = render(json.loads((ROOT / "opencode.json.template").read_text()), values)
+    # Optional servers append after the mandatory tool-discovery entry from the template.
+    for name, url_field, key_field in OPTIONAL_SERVERS:
+        url = values.get(url_field, "")
+        if not url:
+            continue
+        server = {"type": "remote", "url": url, "disabled": False}
+        if key_field:
+            server["headers"] = {"Authorization": "Bearer " + values[key_field]}
+        config.setdefault("mcp", {}).setdefault("servers", {})[name] = server
+    return config
 
 
 def render(value, values):
@@ -96,7 +150,7 @@ def main():
     else:
         raise ValueError("Non-interactive mode requires .env beside install.sh or --env-file")
     validate(values)
-    config = render(json.loads((ROOT / "opencode.json.template").read_text()), values)
+    config = build_config(values)
     target = Path.home() / ".config" / "opencode"
     # This harness intentionally installs to HOME, not to a possibly inherited dev XDG path.
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -138,6 +192,11 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
+    except ValidationError as error:
+        # Field-level messages are built from field names only; printing them tells
+        # the operator what to fix without exposing credential values.
+        print(f"Install failed: {error}", file=sys.stderr)
+        raise SystemExit(1)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         # Never include exception strings: HTTP errors/config values can contain credentials.
         print("Install failed: check opencode version, env fields, file access, URL/TLS and API key. See README troubleshooting.", file=sys.stderr)

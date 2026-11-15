@@ -13,15 +13,25 @@ agents2 требуют сохранять полные формулировки 
 
 ## Установка за 5 минут
 
-Требования: Linux/macOS, bash, git, python3 ≥3.9, **opencode ≥2.2** (проверено с 2.2.7),
-доступ к MCP-серверу и персональный API-ключ администратора. Цель пяти минут — настройка
-при уже установленных зависимостях; загрузка CLI/моделей и выдача доступов в неё не входят.
-Если CLI отсутствует: `curl -fsSL https://opencode.ai/install | bash`, затем откройте новый shell.
+Требования: Linux/macOS, bash, git, python3 ≥3.9, доступ к MCP-серверу и персональный
+API-ключ администратора. Цель пяти минут — настройка при уже выданных доступах; выдача
+ключей и LLM-авторизация в неё не входят.
+
+`install.sh` ставит OpenCode v2 сам, если CLI отсутствует: pinned `2.2.7`
+(`OPENCODE_VERSION=2.2.x ./install.sh` — другая версия), затем `~/.opencode/bin` добавляется
+в PATH текущего запуска. Ручная альтернатива — v2-установщик, старый
+`https://opencode.ai/install` ставит 1.x:
+
+```bash
+curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.2.7 --no-modify-path
+export PATH="$HOME/.opencode/bin:$PATH"
+```
 
 1. Доступ к приватному git: `gh auth login` и `gh auth setup-git`, либо PAT через credential manager.
    Не вставляйте PAT в URL клонирования, shell history или файлы проекта.
 2. `git clone <private-repository-url> agent-harness && cd agent-harness`
-3. `./install.sh` — введите MCP URL (`https://your-server/mcp`), API-ключ (ввод скрыт),
+3. `./install.sh` — если OpenCode отсутствует, он ставится автоматически (v2, 2.2.7), затем
+   введите MCP URL (`https://your-server/mcp`), API-ключ (ввод скрыт),
    модель `provider/model-id`. Или подготовьте файл данных:
 
    ```bash
@@ -31,13 +41,24 @@ agents2 требуют сохранять полные формулировки 
    ./install.sh --env-file .env
    ```
 
-4. `opencode auth login` — выберите провайдера модели и войдите. Ключ хранит сам OpenCode;
+   Опциональные MCP (exa, zread, web-reader) включаются только полями файла данных:
+   `EXA_MCP_URL`, `ZREAD_MCP_URL`+`ZREAD_API_KEY`, `WEB_READER_MCP_URL`+`WEB_READER_API_KEY`.
+   Таблица полей и пример — [docs/OPTIONAL-MCP.md](docs/OPTIONAL-MCP.md).
+
+   `AGENT_MODEL` — актуальная модель вашего провайдера; устаревшие id (например,
+   `gemini-4-argon`) отвечают HTTP 410 — сверьтесь с `opencode models` перед установкой.
+
+4. `opencode auth login` — обязательный пост-шаг: выберите провайдера модели и войдите
+   (интерактивно; MCP-ключ tool-discovery его не заменяет). Ключ хранит сам OpenCode;
    альтернатива — env-переменная провайдера по его документации. В шаблоне ключей LLM нет.
 5. `opencode` — default agent: orchestrator. Запросите задачу, утвердите направление и план.
 
-Installer читает только три поля из `.env` рядом с install.sh или `--env-file`; shell-код,
-`export`, подстановки `$VAR`/`$(...)` и inline-комментарии не поддерживаются и не исполняются.
-Интерактивный ввод не записывается в репозиторий. Для обновления URL/ключа/модели запустите installer снова.
+Installer читает из `.env` рядом с install.sh или `--env-file` три обязательных поля
+(`TOOL_DISCOVERY_URL`, `TOOL_DISCOVERY_API_KEY`, `AGENT_MODEL`) и опциональные MCP-поля;
+неизвестные и повторные поля отклоняются. Shell-код, `export`, подстановки `$VAR`/`$(...)`
+и inline-комментарии не поддерживаются и не исполняются. Интерактивный ввод не записывается
+в репозиторий и не спрашивает опциональные MCP-поля. Для обновления URL/ключа/модели
+запустите installer снова.
 
 ## Что устанавливается
 
@@ -94,7 +115,8 @@ Orchestrator не имеет shell/edit/read/web/execute: он делегиру�
   провайдера; MCP-smoke не проверяет генерацию модели и не расходует LLM-токены.
 - **Другая конфигурация/старый MCP**: уберите OPENCODE_CONFIG/XDG overrides, проверьте проектный
   opencode.json, перезапустите OpenCode; для независимого подключения используйте `--standalone`.
-- **Installer failed**: проверьте версию CLI, три обязательных поля, права записи и MCP;
+- **Installer failed**: проверьте версию CLI, обязательные поля и URL/ключи opt-in MCP, права записи и MCP;
   подробные исключения намеренно не печатаются во избежание утечки ключей.
 
-Опциональные web MCP: [docs/OPTIONAL-MCP.md](docs/OPTIONAL-MCP.md). Из коробки они выключены.
+Опциональные web MCP: [docs/OPTIONAL-MCP.md](docs/OPTIONAL-MCP.md). Installer включает их только
+при наличии соответствующих env-полей; из коробки они выключены.
